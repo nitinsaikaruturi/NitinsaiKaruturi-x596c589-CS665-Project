@@ -85,8 +85,6 @@ erDiagram
     }
 ```
 
-![ER diagram](screenshots/er_diagram.png)
-
 - One **Category** has many **ActivityType** rows (for example, Transport has Car commute and Bus ride).
 - One **ActivityType** has many **ActivityLog** rows (for example, Car commute is logged on many days).
 - Foreign keys use `ON DELETE RESTRICT`, so a category or activity type that is still referenced cannot be deleted.
@@ -147,4 +145,4 @@ The demo video follows these test cases in order. TC3 to TC9 are also automated 
 | TC9 | Future date | Date `2027-01-01` | Error "Date cannot be in the future." | Pass |
 | TC10 | Weekly total | Tap Load demo data, then open Summary | "Week of 2026-09-28: 18.90 kg CO2" | Pass |
 | TC11 | Category totals | On the same Summary screen | Food 7.60, Transport 6.50, Energy 4.80 | Pass |
-| TC12 | Database constraints | Run `DatabaseConstraintTest` on the emulator | All 6
+| TC12 | Database constraints | Run `DatabaseConstraintTest` on the emulator | All 6 tests pass: unknown category, duplicate name, unknown activity type, and deleting an in-use activity type are rejected; totals match Check-in 2 | Pass |
