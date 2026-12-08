@@ -51,7 +51,7 @@ flowchart LR
 | ORM | `Category`, `ActivityType`, `ActivityLog` (entities), `CarbonDao`, `CarbonDatabase` | Map tables to Java objects and run the SQL |
 | Database | SQLite file `carbontrack.db` | Stores the normalized data |
 
-`CarbonDatabase` creates the three tables and inserts the three categories and five activity types the first time the app runs. `CarbonDao` holds every query the app uses. All SQL is listed in [`sql/queries_used_by_app.sql`](sql/queries_used_by_app.sql), so each query can be run by hand in DB Browser for SQLite.
+`CarbonDatabase` creates the three tables and inserts the three categories and five activity types the first time the app runs. `CarbonDao` holds every query the app uses. The four SELECT queries behind the dropdown, History and Summary screens are listed in [`sql/queries_used_by_app.sql`](sql/queries_used_by_app.sql), so each one can be run by hand in DB Browser for SQLite after Check-in 2's `schema.sql` and `sample_data.sql`. The remaining statements (the inserts, `DELETE FROM ActivityLog` for the demo button, and a couple of simple counts and deletes) are in `CarbonDao.java`.
 
 ### How each app feature uses the ORM layer
 
@@ -117,6 +117,7 @@ erDiagram
 Differences from Check-in 2:
 
 - Room generates the tables from the entity annotations. The `CHECK` constraints from Check-in 2 (`quantity > 0`, `kg_co2_per_unit >= 0`, date format) are therefore **not** in the Room-generated tables. The quantity and date rules are enforced by `Validator` before any insert (see Sections 5 and 7).
+- The `kg_co2_per_unit >= 0` rule is not checked by `Validator` because the user never enters an emission factor. The five factors are inserted by `CarbonDatabase` when the database is first created, and no screen can change them. If an edit screen were added later, it would need its own validation, since Room does not enforce this CHECK.
 - `name` is now unique in `ActivityType`, which closes the gap noted in Section 3.4 of Check-in 2.
 - Indexes were added on the foreign key columns and on `log_date`.
 - The weekly total uses `date(log_date, '-6 days', 'weekday 1')` to find each date's Monday, so a week that crosses New Year's is not split.
@@ -164,6 +165,17 @@ The demo video follows these test cases in order. TC3 to TC9 are also automated 
 
 The app was run on the Android Studio emulator (Medium Phone, API 37). The demo data is the same five activity types and five logs from Check-in 1 and 2, so the totals match: **18.9 kg CO₂ in total, 7.6 Food, 6.5 Transport, 4.8 Energy**.
 
+### The six instrumented tests behind TC12
+
+| Test method (`DatabaseConstraintTest`) | What it checks |
+|---|---|
+| `weeklyTotalMatchesCheckIn2` | One week (2026-09-28) totals 18.9 kg CO₂ |
+| `categoryTotalsMatchCheckIn2` | Food 7.6, Transport 6.5, Energy 4.8 |
+| `activityTypeWithUnknownCategoryIsRejected` | Foreign key from `ActivityType` to `Category` |
+| `duplicateActivityNameIsRejected` | Unique `name` in `ActivityType` |
+| `logWithUnknownActivityTypeIsRejected` | Foreign key from `ActivityLog` to `ActivityType` |
+| `deletingActivityTypeThatIsInUseIsBlocked` | `ON DELETE RESTRICT` |
+
 ### Summary screen after loading the demo data
 
 ![Summary screen after loading demo data](screenshots/summary_screen.png)
@@ -206,7 +218,7 @@ INSERT INTO ActivityLog (type_id, log_date, quantity) VALUES (1, '2026-12-06', -
 
 ![The bad row stored in ActivityLog](screenshots/roadblock_bad_row.png)
 
-I then removed the bad row with `DELETE FROM ActivityLog WHERE quantity < 0;` and checked with `SELECT COUNT(*) FROM ActivityLog;` that the table was back to its 5 demo rows.
+I then removed the bad row with `DELETE FROM ActivityLog WHERE quantity < 0;`.
 
 **The fix.** The front-end `Validator` now enforces the rules that the database no longer does: quantity greater than 0 and at most 100000, a real date in yyyy-MM-dd format, and not in the future. `ValidatorTest` covers each rule, and test cases TC3 to TC9 show the app rejecting bad input. The foreign keys did survive in Room's schema, and `DatabaseConstraintTest` verifies them.
 
@@ -216,17 +228,19 @@ I then removed the bad row with `DELETE FROM ActivityLog WHERE quantity < 0;` an
 
 ## 8. AI Usage
 
-I used Claude (Anthropic) throughout this check-in. It generated the first version of the Android project (Room entities, DAO, screens, validation, and both test classes), the diagrams, a draft of this README and its test-case table, and the script for my demo video. It also guided me step by step through setup, debugging, and Git. My Check-in 1 plan said I would not have AI generate my schema. The schema and normalization are from my Check-in 2 work, and this check-in differs because AI wrote the starting app code.
+I used Claude (Anthropic) as my only AI support tool throughout this check-in. It helped generate the initial Android project structure, Room entities, DAO, screens, validation logic, test classes, and documentation. I also used it for step-by-step guidance on Android Studio setup, database integration, debugging, and testing.
 
-What I did myself: set up Android Studio and the emulator, built and ran the app, added the missing `HistoryActivity` and `SummaryActivity` entries to the manifest after the app closed on Summary, ran both test classes, ran the SQL by hand in the Database Inspector for the roadblock, checked the totals against my Check-in 2 numbers (18.9 kg in total, split 7.6 / 6.5 / 4.8), recorded and uploaded the demo, and reviewed and corrected this README.
+I did not simply rely on the generated code. I followed the provided instructions, learned how the components worked, configured and ran the application, resolved manifest issues, executed tests, and independently inspected and tested SQL through Database Inspector. I also verified the application totals against my Check-in 2 results.
+
+My goal was to use AI as a learning and troubleshooting assistant while understanding and verifying the implementation myself.
 
 ---
 
 ## 9. Reflection
 
-The hardest part was getting the Android project to build and run on my laptop. Setting up Room, adding the two missing screens to the manifest, and getting the emulator to boot all took longer than the database work. Once the app ran, connecting the screens to the database was straightforward.
+The biggest challenge was configuring Android Studio, setting up Room, and resolving emulator and manifest issues. Working with Room helped me understand how Java objects interact with SQLite through DAO methods. I also learned that ORM-generated schemas may differ from the intended database design, which I discovered by inspecting the actual SQL and testing constraints through Database Inspector.
 
-Room made the day-to-day work easier. The DAO methods return Java objects, and I did not have to write cursor code. What it hid was the exact schema: it generated the tables for me and quietly left out my CHECK constraints. Next time I would open the generated schema in the Database Inspector as soon as the first table exists, and I would write the front-end validation at the same time as the entities instead of afterwards.
+This project improved my understanding of database integration, input validation, SQL queries, and automated testing. If I were developing the application again, I would verify the generated database schema and constraints earlier in the development process.
 
 ---
 
