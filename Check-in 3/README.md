@@ -98,8 +98,6 @@ erDiagram
     }
 ```
 
-![ER diagram](screenshots/er_diagram.png)
-
 - One **Category** has many **ActivityType** rows (for example, Transport has Car commute and Bus ride).
 - One **ActivityType** has many **ActivityLog** rows (for example, Car commute is logged on many days).
 - Foreign keys use `ON DELETE RESTRICT`, so a category or activity type that is still referenced cannot be deleted.
@@ -228,7 +226,7 @@ I then removed the bad row with `DELETE FROM ActivityLog WHERE quantity < 0;`.
 
 ## 8. AI Usage
 
-I used Claude (Anthropic) as my only AI support tool throughout this check-in. It helped generate the initial Android project structure, Room entities, DAO, screens, validation logic, test classes, and documentation. I also used it for step-by-step guidance on Android Studio setup, database integration, debugging, and testing.
+I used Claude as my only AI support tool throughout this check-in. It helped generate the initial Android project structure, Room entities, DAO, screens, validation logic, test classes, and documentation. I also used it for step-by-step guidance on Android Studio setup, database integration, debugging, and testing.
 
 I did not simply rely on the generated code. I followed the provided instructions, learned how the components worked, configured and ran the application, resolved manifest issues, executed tests, and independently inspected and tested SQL through Database Inspector. I also verified the application totals against my Check-in 2 results.
 
