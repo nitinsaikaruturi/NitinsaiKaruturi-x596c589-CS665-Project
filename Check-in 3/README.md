@@ -53,6 +53,19 @@ flowchart LR
 
 `CarbonDatabase` creates the three tables and inserts the three categories and five activity types the first time the app runs. `CarbonDao` holds every query the app uses. All SQL is listed in [`sql/queries_used_by_app.sql`](sql/queries_used_by_app.sql), so each query can be run by hand in DB Browser for SQLite.
 
+### How each app feature uses the ORM layer
+
+| Feature | Screen | DAO method | What Room runs |
+|---|---|---|---|
+| Fill the activity dropdown | `MainActivity` | `getTypeOptions()` | `SELECT type_id, name, unit FROM ActivityType` |
+| Save an entry | `MainActivity` (after `Validator` passes) | `insertLog()` | `INSERT INTO ActivityLog` (type, date, quantity) |
+| Show history with CO₂ | `HistoryActivity` | `getHistory()` | Join `ActivityLog` and `ActivityType`, with `quantity × kg_co2_per_unit` |
+| Weekly totals | `SummaryActivity` | `getWeeklyTotals()` | Group by the Monday of each week |
+| Category totals | `SummaryActivity` | `getCategoryTotals()` | Join all three tables, group by category |
+| Load demo data | `MainActivity` | `clearLogs()`, then `insertLog()` five times | `DELETE FROM ActivityLog`, then five inserts |
+
+Room checks these queries when the app is compiled and binds values as parameters instead of building SQL strings by hand.
+
 ![Architecture and ORM layer](screenshots/architecture_orm_layer.png)
 
 ---
@@ -84,6 +97,8 @@ erDiagram
         REAL quantity
     }
 ```
+
+![ER diagram](screenshots/er_diagram.png)
 
 - One **Category** has many **ActivityType** rows (for example, Transport has Car commute and Bus ride).
 - One **ActivityType** has many **ActivityLog** rows (for example, Car commute is logged on many days).
@@ -146,3 +161,75 @@ The demo video follows these test cases in order. TC3 to TC9 are also automated 
 | TC10 | Weekly total | Tap Load demo data, then open Summary | "Week of 2026-09-28: 18.90 kg CO2" | Pass |
 | TC11 | Category totals | On the same Summary screen | Food 7.60, Transport 6.50, Energy 4.80 | Pass |
 | TC12 | Database constraints | Run `DatabaseConstraintTest` on the emulator | All 6 tests pass: unknown category, duplicate name, unknown activity type, and deleting an in-use activity type are rejected; totals match Check-in 2 | Pass |
+
+The app was run on the Android Studio emulator (Medium Phone, API 37). The demo data is the same five activity types and five logs from Check-in 1 and 2, so the totals match: **18.9 kg CO₂ in total, 7.6 Food, 6.5 Transport, 4.8 Energy**.
+
+### Summary screen after loading the demo data
+
+![Summary screen after loading demo data](screenshots/summary_screen.png)
+
+### Automated test results
+
+![ValidatorTest: 9 tests passed](screenshots/unit_tests_9_passed.png)
+
+![DatabaseConstraintTest: 6 tests passed](screenshots/instrumented_tests_6_passed.png)
+
+---
+
+## 7. Overcoming an Abstraction Roadblock
+
+**Room dropped the CHECK constraints from my Check-in 2 schema.**
+
+**What I saw.** Nothing failed. The app built, the tests passed, and saving entries worked. I only found the gap when I compared the table Room generated with my Check-in 2 `ActivityLog` table, which had `CHECK (quantity > 0)`. Claude suggested making that comparison, and I ran the SQL myself in the Database Inspector.
+
+**What the ORM hid.** Room generates the tables from the `@Entity` classes, and `@Entity` has no way to declare a CHECK constraint. Room created the table without the rule and gave no warning. Nothing in the build output or the test results mentioned it.
+
+**How I got to the SQL.** I bypassed Room and used Android Studio's App Inspection, Database Inspector, to run SQL directly against the app's database on the emulator. First I read the table definition that Room actually created:
+
+```sql
+SELECT sql FROM sqlite_master WHERE name = 'ActivityLog';
+```
+
+The result shows `quantity REAL NOT NULL` with no CHECK, while the foreign key to `ActivityType` is present.
+
+![ActivityLog definition created by Room](screenshots/roadblock_schema.png)
+
+To confirm, I inserted a negative quantity by hand:
+
+```sql
+INSERT INTO ActivityLog (type_id, log_date, quantity) VALUES (1, '2026-12-06', -5);
+```
+
+**Observed result:** SQLite accepted it ("The statement was run successfully"). My Check-in 2 schema would have rejected the same row.
+
+![Negative quantity accepted](screenshots/roadblock_insert.png)
+
+![The bad row stored in ActivityLog](screenshots/roadblock_bad_row.png)
+
+I then removed the bad row with `DELETE FROM ActivityLog WHERE quantity < 0;` and checked with `SELECT COUNT(*) FROM ActivityLog;` that the table was back to its 5 demo rows.
+
+**The fix.** The front-end `Validator` now enforces the rules that the database no longer does: quantity greater than 0 and at most 100000, a real date in yyyy-MM-dd format, and not in the future. `ValidatorTest` covers each rule, and test cases TC3 to TC9 show the app rejecting bad input. The foreign keys did survive in Room's schema, and `DatabaseConstraintTest` verifies them.
+
+**What I learned.** An ORM-generated schema should be inspected instead of assumed. My Check-in 2 SQL files are still the source of truth for the constraints, and the app has to make up for what Room cannot express.
+
+---
+
+## 8. AI Usage
+
+I used Claude (Anthropic) throughout this check-in. It generated the first version of the Android project (Room entities, DAO, screens, validation, and both test classes), the diagrams, a draft of this README and its test-case table, and the script for my demo video. It also guided me step by step through setup, debugging, and Git. My Check-in 1 plan said I would not have AI generate my schema. The schema and normalization are from my Check-in 2 work, and this check-in differs because AI wrote the starting app code.
+
+What I did myself: set up Android Studio and the emulator, built and ran the app, added the missing `HistoryActivity` and `SummaryActivity` entries to the manifest after the app closed on Summary, ran both test classes, ran the SQL by hand in the Database Inspector for the roadblock, checked the totals against my Check-in 2 numbers (18.9 kg in total, split 7.6 / 6.5 / 4.8), recorded and uploaded the demo, and reviewed and corrected this README.
+
+---
+
+## 9. Reflection
+
+The hardest part was getting the Android project to build and run on my laptop. Setting up Room, adding the two missing screens to the manifest, and getting the emulator to boot all took longer than the database work. Once the app ran, connecting the screens to the database was straightforward.
+
+Room made the day-to-day work easier. The DAO methods return Java objects, and I did not have to write cursor code. What it hid was the exact schema: it generated the tables for me and quietly left out my CHECK constraints. Next time I would open the generated schema in the Database Inspector as soon as the first table exists, and I would write the front-end validation at the same time as the entities instead of afterwards.
+
+---
+
+## 10. Conclusion
+
+CarbonTrack now runs as a working Android app on top of the 3NF schema from Check-in 2. Room connects the screens to the database, `Validator` stops bad input before it is saved, and the test cases show the same totals as the earlier check-ins (18.9 kg CO₂ in total, split 7.6 / 6.5 / 4.8 across Food, Transport, and Energy). The ER diagram deferred from Check-in 2 is included in Section 3. The main lesson was that the ORM left out the CHECK constraints, so the app has to enforce those rules itself.
